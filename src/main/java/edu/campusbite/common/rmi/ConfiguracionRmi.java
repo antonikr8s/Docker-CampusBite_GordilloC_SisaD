@@ -14,21 +14,35 @@ public final class ConfiguracionRmi {
 
     public static final String HOST = "localhost";
 
+    // Direcciones de los servicios a los que llama Cocina (en Docker, el nombre del servicio)
+    public static final String HOST_PEDIDOS = variable("PEDIDOS_HOST", HOST);
+    public static final String HOST_NOTIFICACIONES = variable("NOTIFICACIONES_HOST", HOST);
+
     // Registros RMI (uno por servicio, cada uno en su JVM)
-    public static final int PUERTO_PAGOS = 1101;
-    public static final int PUERTO_COCINA = 1102;
-    public static final int PUERTO_ADMINISTRACION = 1103;
-    public static final int PUERTO_NOTIFICACIONES = 1104;
+    public static final int PUERTO_PAGOS = puerto("PAGOS_RMI_PORT", 1101);
+    public static final int PUERTO_COCINA = puerto("COCINA_RMI_PORT", 1102);
+    public static final int PUERTO_ADMINISTRACION = puerto("ADMINISTRACION_RMI_PORT", 1103);
+    public static final int PUERTO_NOTIFICACIONES = puerto("NOTIFICACIONES_RMI_PORT", 1104);
 
     // ------------------------------- MODIFICADO DAVID - ORIGINAL JONH -------------------------------
-    public static final int PUERTO_ESTADO_PEDIDOS = 1105;
-    public static final int HTTP_COCINA = 8084;
+    public static final int PUERTO_ESTADO_PEDIDOS = puerto("PEDIDOS_RMI_PORT", 1105);
+    public static final int HTTP_COCINA = puerto("COCINA_HTTP_PORT", 8084);
 
     // HTTP: Pedidos (REST) 8080, WebSocket de Notificaciones 8081
-    public static final int HTTP_PAGOS = 8082;
-    public static final int HTTP_ADMINISTRACION = 8083;
+    public static final int HTTP_PAGOS = puerto("PAGOS_HTTP_PORT", 8082);
+    public static final int HTTP_ADMINISTRACION = puerto("ADMINISTRACION_HTTP_PORT", 8083);
 
     private ConfiguracionRmi() {
+    }
+
+    /** Lee una variable de entorno; si no existe, usa el valor de desarrollo local. */
+    private static String variable(String nombre, String porDefecto) {
+        String valor = System.getenv(nombre);
+        return valor == null || valor.isBlank() ? porDefecto : valor.strip();
+    }
+
+    private static int puerto(String nombre, int porDefecto) {
+        return Integer.parseInt(variable(nombre, String.valueOf(porDefecto)));
     }
 
     // ------------------------------- MODIFICADO DAVID - ORIGINAL JONH -------------------------------

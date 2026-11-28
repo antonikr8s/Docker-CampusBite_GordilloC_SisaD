@@ -29,7 +29,7 @@ import java.rmi.server.UnicastRemoteObject;
         private Registry registro;
     
         public PedidosRmi(ServicioPedidos pedidos,
-                          @Value("${campusbite.rmi.estado-pedidos:1105}") int puerto) {
+                          @Value("${campusbite.rmi.estado-pedidos:${PEDIDOS_RMI_PORT:1105}}") int puerto) {
             this.pedidos = pedidos;
             this.puerto = puerto;
         }

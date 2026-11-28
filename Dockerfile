@@ -13,4 +13,4 @@ RUN addgroup -S campusbite && adduser -S campusbite -G campusbite
 COPY --from=build /app/target/*.jar app.jar
 USER campusbite
 ENV MAIN_CLASS=edu.campusbite.CampusBiteSisaDGordilloCTigreJApplication
-ENTRYPOINT ["sh", "-c", "exec java -Dloader.main=$MAIN_CLASS -cp app.jar org.springframework.boot.loader.launch.PropertiesLauncher"]
+ENTRYPOINT ["sh", "-c", "exec java -Djava.rmi.server.hostname=$(hostname -i) -Dloader.main=$MAIN_CLASS -cp app.jar org.springframework.boot.loader.launch.PropertiesLauncher"]

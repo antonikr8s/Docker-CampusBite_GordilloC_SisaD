@@ -89,7 +89,7 @@ public class ServicioCocinaImpl implements ServicioCocina {
                     ServicioEstadoPedidos pedidosRemotos =
                             (ServicioEstadoPedidos) LocateRegistry
                                     .getRegistry(
-                                            ConfiguracionRmi.HOST,
+                                            ConfiguracionRmi.HOST_PEDIDOS,
                                             ConfiguracionRmi.PUERTO_ESTADO_PEDIDOS)
                                     .lookup(ServicioEstadoPedidos.NOMBRE);
 
@@ -101,7 +101,7 @@ public class ServicioCocinaImpl implements ServicioCocina {
                 ServicioNotificaciones notificaciones =
                         (ServicioNotificaciones) LocateRegistry
                                 .getRegistry(
-                                        ConfiguracionRmi.HOST,
+                                        ConfiguracionRmi.HOST_NOTIFICACIONES,
                                         ConfiguracionRmi.PUERTO_NOTIFICACIONES)
                                 .lookup(ServicioNotificaciones.NOMBRE);
 
