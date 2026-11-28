@@ -1,0 +1,52 @@
+Evidencia: API de Pedidos con 2 replicas detras del proxy y pedidos en memoria
+Fecha: 2026-11-28 16:12 HPS  |  Rama: docker-compose (305a10c + cambios del commit 4)
+
+## Contenedores
+NAME                          STATE     PORTS
+campusbite-administracion-1   running   
+campusbite-cocina-1           running   
+campusbite-notificaciones-1   running   
+campusbite-pagos-1            running   
+campusbite-pedidos-1          running   
+campusbite-pedidos-2          running   
+campusbite-proxy-1            running   0.0.0.0:8090->80/tcp, [::]:8090->80/tcp
+
+## IPs de las replicas de Pedidos
+campusbite-pedidos-1 -> 172.20.0.6
+campusbite-pedidos-2 -> 172.20.0.7
+
+## 1) Crear un pedido por el proxy (POST http://localhost:8090/pedidos)
+HTTP/1.1 201 
+X-Replica: 172.20.0.6:8080
+id del pedido: 6ab0324b-df4b-4f40-a6f4-4b30b841a367
+
+## 2) Consultar el mismo pedido 6 veces (GET /pedidos/{id})
+consulta 1 -> HTTP 200  atendida por 172.20.0.6:8080
+consulta 2 -> HTTP 404  atendida por 172.20.0.7:8080
+consulta 3 -> HTTP 404  atendida por 172.20.0.7:8080
+consulta 4 -> HTTP 404  atendida por 172.20.0.7:8080
+consulta 5 -> HTTP 200  atendida por 172.20.0.6:8080
+consulta 6 -> HTTP 404  atendida por 172.20.0.7:8080
+
+## 3) Repetir el POST con la misma Idempotency-Key (reintento del cliente)
+reintento 1 -> HTTP 200  replica 172.20.0.6:8080  id=6ab0324b-df4b-4f40-a6f4-4b30b841a367
+reintento 2 -> HTTP 201  replica 172.20.0.7:8080  id=670d91fb-5745-4f84-a0b3-6908b1dcb3d7
+reintento 3 -> HTTP 200  replica 172.20.0.6:8080  id=6ab0324b-df4b-4f40-a6f4-4b30b841a367
+reintento 4 -> HTTP 200  replica 172.20.0.6:8080  id=6ab0324b-df4b-4f40-a6f4-4b30b841a367
+
+## 4) Cocina marca LISTO (POST /cocina/pedidos/{id}/listo); Cocina llama por RMI a 'pedidos'
+{"error":"Pedido no encontrado"}
+{"error":"Pedido no encontrado"}
+{"error":"Pedido no encontrado"}
+
+## 5) Logs de Cocina y Pagos para entender los resultados
+[21:12:06.341] [COCINA] [RMI TCP Connection(2)-172.20.0.6] Pedido recibido: 6ab0324b-df4b-4f40-a6f4-4b30b841a367
+[21:12:07.667] [COCINA] [RMI TCP Connection(4)-172.20.0.7] Pedido recibido: 670d91fb-5745-4f84-a0b3-6908b1dcb3d7
+--- Pagos:
+[21:12:06.243] [PAGOS] [RMI TCP Connection(2)-172.20.0.6] registrarPago(6ab0324b-df4b-4f40-a6f4-4b30b841a367) recibido
+[21:12:06.248] [PAGOS] [RMI TCP Connection(2)-172.20.0.6] COBRO PAG-1 + FACTURA 001-001-000000001 para 6ab0324b-df4b-4f40-a6f4-4b30b841a367 completado en 2 ms
+[21:12:07.635] [PAGOS] [RMI TCP Connection(4)-172.20.0.7] registrarPago(670d91fb-5745-4f84-a0b3-6908b1dcb3d7) recibido
+[21:12:07.636] [PAGOS] [RMI TCP Connection(4)-172.20.0.7] COBRO PAG-2 + FACTURA 001-001-000000002 para 670d91fb-5745-4f84-a0b3-6908b1dcb3d7 completado en 1 ms
+
+## 6) Cocina marca LISTO el pedido duplicado 670d... (creado en la replica 172.20.0.7)
+{"pedidoId":"670d91fb-5745-4f84-a0b3-6908b1dcb3d7","estado":"LISTO","estadoCambio":true,"eventoId":"LISTO:670d91fb-5745-4f84-a0b3-6908b1dcb3d7"}

@@ -1,3 +1,5 @@
+name: campusbite
+
 x-campusbite: &campusbite
   build: .
   image: campusbite:latest
@@ -6,8 +8,25 @@ x-campusbite: &campusbite
     - backend
 
 services:
+  proxy:
+    image: nginx:1.30.8-alpine
+    restart: unless-stopped
+    ports:
+      - "${PROXY_PORT:-8090}:80"
+    volumes:
+      - ./proxy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - frontend
+      - backend
+    depends_on:
+      - pedidos
+      - cocina
+      - notificaciones
+
   pedidos:
     <<: *campusbite
+    deploy:
+      replicas: ${PEDIDOS_REPLICAS:-2}
     environment:
       PAGOS_HOST: pagos
       ADMINISTRACION_HOST: administracion
@@ -36,5 +55,6 @@ services:
       MAIN_CLASS: edu.campusbite.notificaciones.NotificacionesMain
 
 networks:
+  frontend:
   backend:
     internal: true
