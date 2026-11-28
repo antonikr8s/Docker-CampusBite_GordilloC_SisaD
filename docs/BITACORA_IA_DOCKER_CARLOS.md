@@ -1,0 +1,21 @@
+# Bitácora de IA – Carlos Gordillo (Práctica 03: Docker)
+
+**Herramienta:** Claude (Claude Code), usada como asistente para revisar el código de CampusBite, proponer la configuración de Docker y ayudar a ejecutar las pruebas.
+
+| # | Qué le pedí | Qué me respondió | Qué hice yo / el grupo |
+|---|---|---|---|
+| 1 | Configurar Git para subir al repositorio nuevo con mi cuenta y no con la cuenta de prácticas. | Explicó que la autorización del navegador se hizo cuando `gh` ya no esperaba, y configuró este repositorio para usar mi cuenta sin cambiar la cuenta global. | Verifiqué que `origin` fuera el repositorio de Docker y no el de la Práctica 02 antes de cada push. |
+| 2 | Dividir el trabajo con David para trabajar en paralelo. | Propuso que yo haga Docker, Compose, proxy y RMI, y David la persistencia, con un acuerdo de variables `DB_*`. | Ajusté los nombres de las variables a los que ya usamos en el proyecto de Programación Web y se los pasé a David. |
+| 3 | Escribir el Dockerfile. | Primero propuso extraer el jar con `jarmode=tools`. | Lo descarté porque no lo habíamos visto. Usamos un Dockerfile parecido al del proyecto de PW, con versión fija, dependencias en una capa separada y usuario `campusbite`. |
+| 4 | Cómo arrancar los cinco servicios desde una sola imagen. | Propuso la variable `MAIN_CLASS` con el lanzador `PropertiesLauncher` de Spring Boot. | Comprobé que Pagos y Pedidos arrancan con la misma imagen y que el proceso no corre como root. |
+| 5 | Qué cambiar para que RMI funcione entre contenedores. | Señaló que `ConfiguracionRmi.HOST = "localhost"` y `java.rmi.server.hostname=localhost` no sirven en Docker, y propuso leer los hosts de variables de entorno y anunciar la IP del contenedor. | Revisé los cambios en `ConfiguracionRmi`, `ClientesRmi`, `PedidosRmi` y `ServicioCocinaImpl`. Las 13 pruebas de la Práctica 02 siguieron pasando. |
+| 6 | Armar el `docker-compose.yml` y las redes. | Propuso una plantilla común para los servicios Java, una red `backend` interna y ningún puerto publicado salvo el proxy. | Probamos el flujo completo dentro de la red: pedido pagado, enviado a Cocina, marcado `LISTO` y notificado. |
+| 7 | Configurar el proxy y las dos réplicas. | Propuso nginx con el DNS interno de Docker y la cabecera `X-Replica`. | Decidí dejar `X-Replica` para las evidencias. Tomamos la evidencia de réplicas con pedidos en memoria antes de integrar el trabajo de David. |
+| 8 | Probar la página a través del proxy. | Su configuración inicial de nginx producía `403` al crear un pedido. Encontró que la cabecera `Host` no llevaba el puerto. | Se corrigió con `$http_host`. Comprobamos en el navegador la creación del pedido, el WebSocket y el aviso `LISTO`. |
+| 9 | Agregar PostgreSQL, healthchecks y la espera de dependencias. | Propuso `pg_isready`, `nc -z` a los puertos RMI y `depends_on` con `service_healthy`. | Elegí copiar `.env.example` a `.env` para no subir credenciales. Probamos el arranque ordenado y que Pagos se reinicia solo al caerse. |
+
+## Reflexión
+
+- **Dónde la IA se equivocó o no aplicaba:** la primera propuesta de Dockerfile usaba una técnica que no conocíamos, y la primera configuración de nginx rompía la creación de pedidos con `403`. El ejemplo `demoappdocker` del curso tampoco aplicaba tal cual: usa imágenes sin versión fija, corre como root y tiene credenciales en el archivo.
+- **Lo que no anticipó:** que con dos réplicas un reintento con la misma `Idempotency-Key` generara un segundo cobro, ni que Cocina siempre llegara a la misma réplica por la caché de DNS de Java. Lo descubrimos al ejecutar las pruebas.
+- **Qué aprendí:** Aprendí que dockerizar no es solo construir una imagen: también hay que configurar cómo se comunican los contenedores, qué puertos se exponen y cómo se espera a que los servicios estén listos. En CampusBite, las direcciones internas y RMI requirieron atención especial; además, el proxy centralizó el acceso al sistema. Al ejecutar Pedidos con dos réplicas comprobé que los mapas en memoria no comparten información y pueden causar pedidos duplicados o consultas fallidas. Por eso, PostgreSQL debe guardar el estado compartido; David todavía está trabajando en integrar esa persistencia. También aprendí a probar las sugerencias de la IA antes de usarlas: una configuración inicial del proxy causó un error `403` y tuvimos que corregirla.
