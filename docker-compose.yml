@@ -19,9 +19,30 @@ services:
       - frontend
       - backend
     depends_on:
-      - pedidos
-      - cocina
-      - notificaciones
+      pedidos:
+        condition: service_healthy
+      cocina:
+        condition: service_healthy
+      notificaciones:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-campusbite}
+      POSTGRES_USER: ${DB_USERNAME:-campusbite}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Copie .env.example a .env antes de levantar el sistema}
+    volumes:
+      - datos-pedidos:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   pedidos:
     <<: *campusbite
@@ -31,16 +52,45 @@ services:
       PAGOS_HOST: pagos
       ADMINISTRACION_HOST: administracion
       COCINA_HOST: cocina
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-campusbite}
+      DB_USERNAME: ${DB_USERNAME:-campusbite}
+      DB_PASSWORD: ${DB_PASSWORD:?Copie .env.example a .env antes de levantar el sistema}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pagos:
+        condition: service_healthy
+      administracion:
+        condition: service_healthy
+      cocina:
+        condition: service_healthy
 
   pagos:
     <<: *campusbite
     environment:
       MAIN_CLASS: edu.campusbite.pagos.PagosMain
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 1101"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   administracion:
     <<: *campusbite
     environment:
       MAIN_CLASS: edu.campusbite.administracion.AdministracionMain
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 1103"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   cocina:
     <<: *campusbite
@@ -48,11 +98,27 @@ services:
       MAIN_CLASS: edu.campusbite.cocina.CocinaMain
       PEDIDOS_HOST: pedidos
       NOTIFICACIONES_HOST: notificaciones
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 1102"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      notificaciones:
+        condition: service_healthy
 
   notificaciones:
     <<: *campusbite
     environment:
       MAIN_CLASS: edu.campusbite.notificaciones.NotificacionesMain
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 1104"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  datos-pedidos:
 
 networks:
   frontend:
