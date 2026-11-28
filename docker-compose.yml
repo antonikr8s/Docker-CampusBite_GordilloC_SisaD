@@ -1,0 +1,40 @@
+x-campusbite: &campusbite
+  build: .
+  image: campusbite:latest
+  restart: unless-stopped
+  networks:
+    - backend
+
+services:
+  pedidos:
+    <<: *campusbite
+    environment:
+      PAGOS_HOST: pagos
+      ADMINISTRACION_HOST: administracion
+      COCINA_HOST: cocina
+
+  pagos:
+    <<: *campusbite
+    environment:
+      MAIN_CLASS: edu.campusbite.pagos.PagosMain
+
+  administracion:
+    <<: *campusbite
+    environment:
+      MAIN_CLASS: edu.campusbite.administracion.AdministracionMain
+
+  cocina:
+    <<: *campusbite
+    environment:
+      MAIN_CLASS: edu.campusbite.cocina.CocinaMain
+      PEDIDOS_HOST: pedidos
+      NOTIFICACIONES_HOST: notificaciones
+
+  notificaciones:
+    <<: *campusbite
+    environment:
+      MAIN_CLASS: edu.campusbite.notificaciones.NotificacionesMain
+
+networks:
+  backend:
+    internal: true
