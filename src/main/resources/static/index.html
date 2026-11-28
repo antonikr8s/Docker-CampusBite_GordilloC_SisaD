@@ -126,9 +126,9 @@
 </main>
 
 <script>
-    const API_PEDIDOS = "http://localhost:8080/pedidos";
-    const API_COCINA = "http://localhost:8084/cocina/pedidos";
-    const WS_NOTIFICACIONES = "ws://localhost:8081/ws?pedidoId=";
+    const API_PEDIDOS = "/pedidos";
+    const API_COCINA = "/cocina/pedidos";
+    const WS_NOTIFICACIONES = "ws://" + location.host + "/ws?pedidoId=";
 
     const formulario = document.getElementById("formulario");
     const estudianteId = document.getElementById("estudianteId");

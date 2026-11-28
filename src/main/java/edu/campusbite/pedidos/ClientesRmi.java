@@ -11,7 +11,9 @@ import java.rmi.registry.LocateRegistry;
 // --------------------- DAVID ---------
 @Component
 public class ClientesRmi {
-    private final String host;
+    private final String hostPagos;
+    private final String hostAdministracion;
+    private final String hostCocina;
     private final int puertoPagos;
     private final int puertoAdministracion;
     private final int puertoCocina;
@@ -19,13 +21,17 @@ public class ClientesRmi {
 
     // GENERADO CON IA (CLAUDE) : Autocompletar usando campusbite.rmi.host → localhost, campusbite.rmi.pagos → 1101
     // .etc y añadiendo la etiqueta VALUE
-    public ClientesRmi(@Value("${campusbite.rmi.host:localhost}") String host,
-                       @Value("${campusbite.rmi.pagos:1101}") int puertoPagos,
-                       @Value("${campusbite.rmi.administracion:1103}") int puertoAdministracion,
-                       @Value("${campusbite.rmi.cocina:1102}") int puertoCocina,
+    public ClientesRmi(@Value("${PAGOS_HOST:localhost}") String hostPagos,
+                       @Value("${ADMINISTRACION_HOST:localhost}") String hostAdministracion,
+                       @Value("${COCINA_HOST:localhost}") String hostCocina,
+                       @Value("${campusbite.rmi.pagos:${PAGOS_RMI_PORT:1101}}") int puertoPagos,
+                       @Value("${campusbite.rmi.administracion:${ADMINISTRACION_RMI_PORT:1103}}") int puertoAdministracion,
+                       @Value("${campusbite.rmi.cocina:${COCINA_RMI_PORT:1102}}") int puertoCocina,
                        @Value("${campusbite.rmi.conexion-ms:2000}") int conexionMs,
                        @Value("${campusbite.rmi.respuesta-ms:3000}") int respuestaMs) {
-        this.host = host;
+        this.hostPagos = hostPagos;
+        this.hostAdministracion = hostAdministracion;
+        this.hostCocina = hostCocina;
         this.puertoPagos = puertoPagos;
         this.puertoAdministracion = puertoAdministracion;
         this.puertoCocina = puertoCocina;
@@ -34,7 +40,7 @@ public class ClientesRmi {
 
     public ComprobantePago pagar(SolicitudPago solicitud)
             throws RemoteException, NotBoundException, OperacionRechazadaException {
-        ServicioPagos pagos = (ServicioPagos) LocateRegistry.getRegistry(host, puertoPagos)
+        ServicioPagos pagos = (ServicioPagos) LocateRegistry.getRegistry(hostPagos, puertoPagos)
                 .lookup(ServicioPagos.NOMBRE);
         ComprobantePago existente = pagos.consultarPago(solicitud.pedidoId());
         if (existente != null) {
@@ -49,13 +55,13 @@ public class ClientesRmi {
 
     public void registrarVenta(ComprobantePago pago) throws RemoteException, NotBoundException {
         ServicioAdministracion admin = (ServicioAdministracion) LocateRegistry
-                .getRegistry(host, puertoAdministracion).lookup(ServicioAdministracion.NOMBRE);
+                .getRegistry(hostAdministracion, puertoAdministracion).lookup(ServicioAdministracion.NOMBRE);
         admin.registrarVenta(new Venta(pago.pedidoId(), pago.monto(), pago.fecha()));
     }
 
     public void enviarACocina(PedidoCocina pedido)
             throws RemoteException, NotBoundException, OperacionRechazadaException {
-        ServicioCocina cocina = (ServicioCocina) LocateRegistry.getRegistry(host, puertoCocina)
+        ServicioCocina cocina = (ServicioCocina) LocateRegistry.getRegistry(hostCocina, puertoCocina)
                 .lookup(ServicioCocina.NOMBRE);
         cocina.registrarPedido(pedido);
     }

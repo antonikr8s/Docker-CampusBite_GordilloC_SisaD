@@ -1,0 +1,33 @@
+Evidencia: orden de capas del Dockerfile y reutilización de la caché
+Fecha: 2026-11-28  |  Rama: docker-compose
+
+Procedimiento: se construyó la imagen una vez, se agregó una línea al final de
+src/main/java/edu/campusbite/pagos/PagosMain.java (copia de prueba del proyecto)
+y se volvió a ejecutar `docker build`.
+
+## Pasos de la etapa de compilación en la segunda construcción
+#10 [build 3/6] COPY pom.xml ./                    CACHED
+#11 [build 2/6] WORKDIR /app                       CACHED
+#12 [build 4/6] RUN mvn -B dependency:go-offline   CACHED   <- no se vuelven a descargar las dependencias
+#13 [build 5/6] COPY src ./src                     DONE 0.1s  <- el código cambió: desde aquí se rehace
+#14 [build 6/6] RUN mvn -B package -DskipTests     DONE 8.6s
+
+## Etapa de ejecución
+#15 [stage-1 2/4] WORKDIR /app                     CACHED
+#16 [stage-1 3/4] RUN addgroup ... adduser ...     CACHED
+#17 [stage-1 4/4] COPY --from=build ... app.jar    CACHED   (el cambio fue un comentario y el jar resultó idéntico)
+
+## Capas de la imagen final (docker history campusbite:latest)
+0B      ENTRYPOINT ["sh" "-c" "exec java -Djava.rmi.server.hostname=$(hostname -i) ..."]
+0B      ENV MAIN_CLASS=edu.campusbite.CampusBiteSisaDGordilloCTigreJApplication
+0B      USER campusbite
+22.8MB  COPY /app/target/*.jar app.jar
+41kB    RUN addgroup -S campusbite && adduser -S campusbite -G campusbite
+(base)  eclipse-temurin:17.0.21.1_2-jre-alpine
+
+## Usuario del proceso (docker run --rm --entrypoint id campusbite:dev)
+uid=100(campusbite) gid=101(campusbite) groups=101(campusbite)
+
+## Un mismo Dockerfile, cinco servicios (proceso principal de cada contenedor)
+pagos:   java -Djava.rmi.server.hostname=<IP> -Dloader.main=edu.campusbite.pagos.PagosMain -cp app.jar ...PropertiesLauncher
+pedidos: Started CampusBiteSisaDGordilloCTigreJApplication ... (/app/app.jar started by campusbite in /app)

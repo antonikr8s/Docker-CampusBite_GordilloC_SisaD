@@ -1,0 +1,44 @@
+Evidencia: los servicios internos y la base de datos no responden desde fuera
+Fecha: 2026-11-28 16:41  |  Rama: docker-compose (89fb5e7)
+
+## Contenedores y puertos publicados
+NAME                          STATUS                   PORTS
+campusbite-administracion-1   Up 9 minutes (healthy)   
+campusbite-cocina-1           Up 8 minutes (healthy)   
+campusbite-notificaciones-1   Up 9 minutes (healthy)   
+campusbite-pagos-1            Up 8 minutes (healthy)   
+campusbite-pedidos-1          Up 8 minutes (healthy)   
+campusbite-pedidos-2          Up 8 minutes (healthy)   
+campusbite-postgres-1         Up 9 minutes (healthy)   5432/tcp
+campusbite-proxy-1            Up 8 minutes             0.0.0.0:8090->80/tcp, [::]:8090->80/tcp
+
+## Redes
+campusbite_frontend  internal=false  contenedores=campusbite-proxy-1 
+campusbite_backend  internal=true  contenedores=campusbite-administracion-1 campusbite-postgres-1 campusbite-pedidos-2 campusbite-notificaciones-1 campusbite-pedidos-1 campusbite-cocina-1 campusbite-pagos-1 campusbite-proxy-1 
+
+## 1) Desde la PC: conexiones a los puertos internos (deben fallar)
+localhost:8080 -> sin conexion
+localhost:8081 -> sin conexion
+localhost:8082 -> sin conexion
+localhost:8083 -> sin conexion
+localhost:8084 -> sin conexion
+localhost:1101 -> sin conexion
+localhost:1102 -> sin conexion
+localhost:1103 -> sin conexion
+localhost:1104 -> sin conexion
+localhost:1105 -> sin conexion
+localhost:5432 -> sin conexion
+
+## 2) Desde la PC: el proxy si responde
+GET http://localhost:8090/ -> HTTP 200
+
+## 3) Desde dentro de la red backend: los servicios si se ven entre ellos
+cocina -> pagos:1101 abierto
+cocina -> administracion:1103 abierto
+cocina -> notificaciones:1104 abierto
+cocina -> pedidos:1105 abierto
+cocina -> postgres:5432 abierto
+
+## 4) La red backend no tiene salida a Internet
+wget: bad address 'example.com'
+salida a Internet: NO
