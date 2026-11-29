@@ -36,7 +36,7 @@ public class RepositorioPedidos {
                     detalle_cocina
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (idempotency_key) DO NOTHING
+                ON CONFLICT DO NOTHING
                 """;
 
         SolicitudPedido solicitud = pedido.solicitud();
@@ -101,7 +101,7 @@ public class RepositorioPedidos {
             SET procesando = TRUE,
                 token_procesamiento = ?,
                 procesamiento_hasta =
-                    CURRENT_TIMESTAMP + INTERVAL '60 seconds'
+                    CURRENT_TIMESTAMP + INTERVAL '60' SECOND
             WHERE id = ?
               AND (
                   token_procesamiento IS NULL
@@ -117,7 +117,7 @@ public class RepositorioPedidos {
         String sql = """
             UPDATE pedidos
             SET procesamiento_hasta =
-                    CURRENT_TIMESTAMP + INTERVAL '60 seconds'
+                    CURRENT_TIMESTAMP + INTERVAL '60' SECOND
             WHERE id = ?
               AND token_procesamiento = ?
               AND procesamiento_hasta > CURRENT_TIMESTAMP
