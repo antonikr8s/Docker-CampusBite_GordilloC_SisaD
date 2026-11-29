@@ -22,167 +22,322 @@ import org.slf4j.LoggerFactory;
 // --------------------- DAVID ---------
 @Service
 public class ServicioPedidos {
-    private final ConcurrentHashMap<String, Pedido> porClave = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Pedido> porId = new ConcurrentHashMap<>();
+
     private final Semaphore llamadasDisponibles = new Semaphore(8);
     private final ClientesRmi clientes;
     private final boolean cocinaHabilitada;
 
 
+
+    private final RepositorioPedidos repositorio;
+
+
     private static final Logger log = LoggerFactory.getLogger(ServicioPedidos.class);
 
-    public ServicioPedidos(ClientesRmi clientes,
-                           @Value("${campusbite.cocina.habilitada:false}") boolean cocinaHabilitada) {
+    public ServicioPedidos(
+            ClientesRmi clientes,
+            RepositorioPedidos repositorio,
+            @Value("${campusbite.cocina.habilitada:false}")
+            boolean cocinaHabilitada) {
+
         this.clientes = clientes;
+        this.repositorio = repositorio;
         this.cocinaHabilitada = cocinaHabilitada;
     }
 
     public record Resultado(VistaPedido pedido, boolean nuevo) { }
 
-    private static class Pedido {
-        final ReentrantLock bloqueo = new ReentrantLock();
-        volatile VistaPedido vista;
-        volatile boolean envioIntentado;
 
-        Pedido(SolicitudPedido solicitud, boolean cocinaHabilitada) {
-            vista = new VistaPedido(UUID.randomUUID().toString(), solicitud, PENDIENTE_PAGO,
-                    false, false, "Pendiente de confirmar pago", null, Instant.now(),
-                    cocinaHabilitada ? EstadoPreparacion.PENDIENTE_ENVIO : EstadoPreparacion.PENDIENTE_INTEGRACION,
-                    cocinaHabilitada ? "Se enviara cuando se confirme el pago" : "Integracion con Cocina desactivada");
-        }
+    //Validar la clave.
+    //Preparar el pedido inicial.
+    //Intentar insertarlo.
+    //Recuperar el pedido asociado a esa clave.
+    //Comprobar que los datos coincidan.
 
-        synchronized void actualizar(VistaPedido.EstadoPago estado, boolean venta, boolean procesando,
-                        String detalle, ComprobantePago comprobante) {
-            vista = new VistaPedido(vista.id(), vista.solicitud(), estado, venta,
-                    procesando, detalle, comprobante, vista.creadoEn(), vista.estadoPreparacion(), vista.detalleCocina());
-        }
-
-        synchronized void preparacion(EstadoPreparacion estado, String detalle) {
-            if (vista.estadoPreparacion() == EstadoPreparacion.LISTO) return;
-            vista = new VistaPedido(vista.id(), vista.solicitud(), vista.estadoPago(), vista.ventaRegistrada(),
-                    vista.procesando(), vista.detalle(), vista.comprobante(), vista.creadoEn(), estado, detalle);
-        }
-    }
-
+    //Procesar si acaba de crearse
     public Resultado crear(String clave, SolicitudPedido solicitud) {
         if (clave == null || clave.isBlank() || clave.length() > 128) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Idempotency-Key es obligatorio y debe tener entre 1 y 128 caracteres");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Idempotency-Key es obligatorio y debe tener entre 1 y 128 caracteres"
+            );
         }
-        Pedido candidato = new Pedido(solicitud, cocinaHabilitada);
-        Pedido pedido = porClave.computeIfAbsent(clave, k -> {
-            porId.put(candidato.vista.id(), candidato);
-            return candidato;
-        });
-        if (!pedido.vista.solicitud().equals(solicitud)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Idempotency-Key ya utilizado con otro contenido");
-        }
-        boolean nuevo = pedido == candidato;
-        if (nuevo) procesar(pedido);
-        return new Resultado(pedido.vista, nuevo);
-    }
 
-    public VistaPedido consultar(String id) { return buscar(id).vista; }
+        VistaPedido candidato = new VistaPedido(
+                UUID.randomUUID().toString(),
+                solicitud,
+                PENDIENTE_PAGO,
+                false,
+                false,
+                "Pendiente de confirmar pago",
+                null,
+                Instant.now(),
+                cocinaHabilitada
+                        ? EstadoPreparacion.PENDIENTE_ENVIO
+                        : EstadoPreparacion.PENDIENTE_INTEGRACION,
+                cocinaHabilitada
+                        ? "Se enviara cuando se confirme el pago"
+                        : "Integracion con Cocina desactivada"
+        );
+        // EN SQL SE HACE LA VALIDACION SI ES NUEVO LA CLAVE
+        boolean nuevo = repositorio.insertarNuevo(clave, candidato);
+
+        VistaPedido pedido = repositorio.buscarPorClave(clave)
+                .orElseThrow(() -> new IllegalStateException(
+                        "No se pudo recuperar el pedido registrado"
+                ));
+
+        if (!pedido.solicitud().equals(solicitud)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Idempotency-Key ya utilizado con otro contenido"
+            );
+        }
+
+        if (nuevo) {
+            procesar(pedido.id());
+
+            pedido = repositorio.buscarPorId(pedido.id())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "No se pudo recuperar el pedido procesado"
+                    ));
+        }
+
+        return new Resultado(pedido, nuevo);
+    }
+    public VistaPedido consultar(String id) {
+        return buscar(id);
+    }
 
     public VistaPedido reintentar(String id) {
-        Pedido pedido = buscar(id);
-        procesar(pedido);
-        return pedido.vista;
+        buscar(id);
+        procesar(id);
+        return buscar(id);
     }
 
-    public boolean marcarListo(String id) throws OperacionRechazadaException {
-        Pedido pedido = id == null ? null : porId.get(id);
-        if (pedido == null) throw new OperacionRechazadaException("Pedido no encontrado");
-        synchronized (pedido) {
-            if (pedido.vista.estadoPreparacion() == EstadoPreparacion.LISTO) return false;
-            if (pedido.vista.estadoPago() != PAGADO || !pedido.envioIntentado
-                    || pedido.vista.estadoPreparacion() == EstadoPreparacion.RECHAZADO) {
-                throw new OperacionRechazadaException("El pedido no tiene un envio valido a Cocina");
-            }
-            pedido.preparacion(EstadoPreparacion.LISTO, "Cocina confirmo que el pedido esta listo");
+    public boolean marcarListo(String id)
+            throws OperacionRechazadaException {
+
+        if (id == null || id.isBlank()) {
+            throw new OperacionRechazadaException(
+                    "Pedido no encontrado"
+            );
+        }
+
+        boolean actualizado = repositorio.marcarListo(id);
+
+        if (actualizado) {
             return true;
         }
+
+        VistaPedido pedido = repositorio.buscarPorId(id)
+                .orElseThrow(() -> new OperacionRechazadaException(
+                        "Pedido no encontrado"
+                ));
+
+        if (pedido.estadoPreparacion() == EstadoPreparacion.LISTO) {
+            return false;
+        }
+
+        throw new OperacionRechazadaException(
+                "El pedido no tiene un envio valido a Cocina"
+        );
     }
 
-    private Pedido buscar(String id) {
-        Pedido pedido = porId.get(id);
-        if (pedido == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido no encontrado");
-        return pedido;
+    private VistaPedido buscar(String id) {
+        if (id == null || id.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Pedido no encontrado"
+            );
+        }
+
+        return repositorio.buscarPorId(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Pedido no encontrado"
+                ));
     }
 
-    private void procesar(Pedido pedido) {
 
-        if (!pedido.bloqueo.tryLock()) return;
-        boolean permiso = false;
+    private void procesar(String id) {
+        if (!llamadasDisponibles.tryAcquire()) {
+            return;
+        }
+
+        String token = UUID.randomUUID().toString();
+        boolean reservado = false;
+
         try {
-            if (!pedido.vista.pendiente()) return;
-            permiso = llamadasDisponibles.tryAcquire();
-            if (!permiso) {
-                pedido.actualizar(pedido.vista.estadoPago(), pedido.vista.ventaRegistrada(), false,
-                        "Capacidad temporalmente ocupada; reintente este pedido", pedido.vista.comprobante());
+            reservado = repositorio.reservarProcesamiento(id, token);
+
+            if (!reservado) {
                 return;
             }
-            pedido.actualizar(pedido.vista.estadoPago(), pedido.vista.ventaRegistrada(), true,
-                    "Procesando", pedido.vista.comprobante());
 
-            if (pedido.vista.comprobante() == null) {
-                SolicitudPedido s = pedido.vista.solicitud();
-                ComprobantePago pago = clientes.pagar(new SolicitudPago(pedido.vista.id(), s.monto(), s.metodoPago()));
-                pedido.actualizar(PAGADO, false, true, "Pago confirmado; registrando venta", pago);
+            VistaPedido pedido = repositorio.buscarPorId(id)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Pedido no encontrado"
+                    ));
+
+            boolean trabajoPendiente =
+                    pedido.estadoPago() == PENDIENTE_PAGO
+                            || !pedido.ventaRegistrada()
+                            || pedido.estadoPreparacion()
+                            == EstadoPreparacion.PENDIENTE_ENVIO;
+
+            if (pedido.estadoPago() == RECHAZADO || !trabajoPendiente) {
+                return;
             }
 
-            if (!pedido.vista.ventaRegistrada()) {
-                try {
-                    clientes.registrarVenta(pedido.vista.comprobante());
-                    pedido.actualizar(PAGADO, true, true, "Pago y venta registrados", pedido.vista.comprobante());
-                } catch (RemoteException | NotBoundException e) {   // <-- ya NO captura IllegalArgumentException
-                    pedido.actualizar(PAGADO, false, true,
-                            "Pago confirmado; registro de venta pendiente. Reintente este mismo pedido",
-                            pedido.vista.comprobante());
+            if (!repositorio.guardarDetalle(id, token, "Procesando")) {
+                return;
+            }
+
+            ComprobantePago pago = pedido.comprobante();
+
+            if (pago == null) {
+                if (!repositorio.renovarReserva(id, token)) {
+                    return;
+                }
+
+                SolicitudPedido solicitud = pedido.solicitud();
+
+                pago = clientes.pagar(new SolicitudPago(
+                        id,
+                        solicitud.monto(),
+                        solicitud.metodoPago()
+                ));
+
+                if (!repositorio.guardarPago(id, token, pago)) {
+                    return;
                 }
             }
 
-            enviarACocina(pedido);
-            pedido.actualizar(pedido.vista.estadoPago(), pedido.vista.ventaRegistrada(), false,
-                    pedido.vista.detalle(), pedido.vista.comprobante());
+            if (!pedido.ventaRegistrada()) {
+                if (!repositorio.renovarReserva(id, token)) {
+                    return;
+                }
+
+                try {
+                    clientes.registrarVenta(pago);
+
+                    if (!repositorio.confirmarVenta(id, token)) {
+                        return;
+                    }
+                } catch (RemoteException | NotBoundException e) {
+                    boolean guardado = repositorio.guardarDetalle(
+                            id,
+                            token,
+                            "Pago confirmado; registro de venta pendiente. "
+                                    + "Reintente este mismo pedido"
+                    );
+
+                    if (!guardado) {
+                        return;
+                    }
+                }
+            }
+
+            enviarACocina(id, token);
 
         } catch (OperacionRechazadaException e) {
-            pedido.actualizar(RECHAZADO, false, false, e.getMessage(), pedido.vista.comprobante());
+            repositorio.rechazarPago(id, token, e.getMessage());
 
         } catch (RemoteException | NotBoundException e) {
-            String detalle = pedido.vista.comprobante() == null
-                    ? "Pago sin confirmar: puede haberse realizado. Reintente este mismo pedido"
-                    : "Pago confirmado; registro de venta pendiente. Reintente este mismo pedido";
-            pedido.actualizar(pedido.vista.estadoPago(), pedido.vista.ventaRegistrada(), false,
-                    detalle, pedido.vista.comprobante());
+            repositorio.guardarDetalle(
+                    id,
+                    token,
+                    "Comunicacion sin confirmar: la operacion pudo completarse. "
+                            + "Reintente este mismo pedido"
+            );
 
         } catch (RuntimeException e) {
+            if (reservado) {
+                try {
+                    repositorio.guardarDetalle(
+                            id,
+                            token,
+                            "Error interno inesperado; requiere revision. "
+                                    + "El comprobante existente se conserva"
+                    );
+                } catch (RuntimeException errorGuardado) {
+                    e.addSuppressed(errorGuardado);
+                }
+            }
 
-            pedido.actualizar(pedido.vista.estadoPago(), pedido.vista.ventaRegistrada(), false,
-                    "Error interno inesperado; requiere revisión. El comprobante (si existe) se conserva",
-                    pedido.vista.comprobante());
-            log.error("Error inesperado procesando pedido " + pedido.vista.id(), e);
+            log.error("Error inesperado procesando pedido " + id, e);
             throw e;
 
         } finally {
-            if (permiso) llamadasDisponibles.release();
-            pedido.bloqueo.unlock();
+            try {
+                if (reservado) {
+                    repositorio.liberarReserva(id, token);
+                }
+            } finally {
+                llamadasDisponibles.release();
+            }
         }
     }
-    private void enviarACocina(Pedido pedido) {
-        if (!cocinaHabilitada || pedido.vista.estadoPreparacion() != EstadoPreparacion.PENDIENTE_ENVIO) return;
-        pedido.envioIntentado = true;
-        SolicitudPedido s = pedido.vista.solicitud();
+    private void enviarACocina(String id, String token) {
+        if (!cocinaHabilitada) {
+            return;
+        }
+
+        VistaPedido pedido = repositorio.buscarPorId(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Pedido no encontrado"
+                ));
+
+        if (pedido.estadoPreparacion()
+                != EstadoPreparacion.PENDIENTE_ENVIO) {
+            return;
+        }
+
+        if (!repositorio.renovarReserva(id, token)) {
+            return;
+        }
+
+        if (!repositorio.registrarIntentoCocina(id, token)) {
+            return;
+        }
+
+        SolicitudPedido solicitud = pedido.solicitud();
+
         try {
-            clientes.enviarACocina(new PedidoCocina(pedido.vista.id(), s.estudianteId(), s.descripcion(),
-                    s.monto(), pedido.vista.creadoEn()));
-            pedido.preparacion(EstadoPreparacion.RECIBIDO, "Cocina confirmo la recepcion");
+            clientes.enviarACocina(new PedidoCocina(
+                    id,
+                    solicitud.estudianteId(),
+                    solicitud.descripcion(),
+                    solicitud.monto(),
+                    pedido.creadoEn()
+            ));
+
+            repositorio.guardarPreparacion(
+                    id,
+                    token,
+                    EstadoPreparacion.RECIBIDO,
+                    "Cocina confirmo la recepcion"
+            );
+
         } catch (OperacionRechazadaException e) {
-            pedido.preparacion(EstadoPreparacion.RECHAZADO, "Cocina rechazo el pedido: " + e.getMessage());
+            repositorio.guardarPreparacion(
+                    id,
+                    token,
+                    EstadoPreparacion.RECHAZADO,
+                    "Cocina rechazo el pedido: " + e.getMessage()
+            );
+
         } catch (RemoteException | NotBoundException e) {
-            pedido.preparacion(EstadoPreparacion.PENDIENTE_ENVIO,
-                    "Recepcion de Cocina sin confirmar; reintente el mismo pedido");
+            repositorio.guardarPreparacion(
+                    id,
+                    token,
+                    EstadoPreparacion.PENDIENTE_ENVIO,
+                    "Recepcion de Cocina sin confirmar; "
+                            + "reintente el mismo pedido"
+            );
         }
     }
 }

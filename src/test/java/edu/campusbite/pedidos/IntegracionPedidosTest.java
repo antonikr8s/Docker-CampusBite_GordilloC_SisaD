@@ -1,5 +1,6 @@
 package edu.campusbite.pedidos;
 
+import edu.campusbite.BaseDatosPruebas;
 import edu.campusbite.administracion.ServicioAdministracionImpl;
 import edu.campusbite.cocina.ServicioCocinaImpl;
 import edu.campusbite.pagos.ServicioPagosImpl;
@@ -11,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.annotation.DirtiesContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -28,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "campusbite.cocina.habilitada=true")
 @DirtiesContext
+@ContextConfiguration(initializers = BaseDatosPruebas.class)
 class IntegracionPedidosTest {
     @LocalServerPort int puertoHttp;
     static Registry registroPagos;
