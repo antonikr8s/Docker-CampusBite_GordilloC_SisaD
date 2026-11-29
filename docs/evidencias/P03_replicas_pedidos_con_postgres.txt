@@ -1,0 +1,51 @@
+Evidencia: API de Pedidos con 2 replicas detras del proxy y pedidos en PostgreSQL
+Fecha: 2026-11-29 17:29  |  Codigo: rama persistencia-postgres (a059f58) sobre main
+Misma prueba que P03_replicas_pedidos_en_memoria.txt, repetida despues de integrar PostgreSQL.
+
+## IPs de las replicas de Pedidos
+campusbite-pedidos-1 -> 172.19.0.7
+campusbite-pedidos-2 -> 172.19.0.8
+
+## 1) Crear un pedido por el proxy (POST http://localhost:8090/pedidos)
+HTTP/1.1 201 
+X-Replica: 172.19.0.8:8080
+id del pedido: 00dbe74d-5af0-4137-b64b-e972395559a7
+
+## 2) Consultar el mismo pedido 6 veces (GET /pedidos/{id})
+consulta 1 -> HTTP 200  atendida por 172.19.0.7:8080
+consulta 2 -> HTTP 200  atendida por 172.19.0.7:8080
+consulta 3 -> HTTP 200  atendida por 172.19.0.7:8080
+consulta 4 -> HTTP 200  atendida por 172.19.0.8:8080
+consulta 5 -> HTTP 200  atendida por 172.19.0.8:8080
+consulta 6 -> HTTP 200  atendida por 172.19.0.8:8080
+
+## 3) Repetir el POST con la misma Idempotency-Key (reintento del cliente)
+reintento 1 -> HTTP 200  replica 172.19.0.7:8080  id=00dbe74d-5af0-4137-b64b-e972395559a7
+reintento 2 -> HTTP 200  replica 172.19.0.8:8080  id=00dbe74d-5af0-4137-b64b-e972395559a7
+reintento 3 -> HTTP 200  replica 172.19.0.7:8080  id=00dbe74d-5af0-4137-b64b-e972395559a7
+reintento 4 -> HTTP 200  replica 172.19.0.7:8080  id=00dbe74d-5af0-4137-b64b-e972395559a7
+reintento 5 -> HTTP 200  replica 172.19.0.7:8080  id=00dbe74d-5af0-4137-b64b-e972395559a7
+reintento 6 -> HTTP 200  replica 172.19.0.8:8080  id=00dbe74d-5af0-4137-b64b-e972395559a7
+
+## 4) Misma Idempotency-Key con otro contenido (debe dar 409)
+HTTP 409
+
+## 5) Cobros registrados en Pagos para este pedido
+cobros para 00dbe74d-5af0-4137-b64b-e972395559a7: 1
+[22:30:01.021] [PAGOS] [RMI TCP Connection(10)-172.19.0.8] COBRO PAG-1 + FACTURA 001-001-000000001 para 00dbe74d-5af0-4137-b64b-e972395559a7 completado en 7 ms
+
+## 6) Cocina marca LISTO (POST /cocina/pedidos/{id}/listo); Cocina llama por RMI a 'pedidos'
+{"pedidoId":"00dbe74d-5af0-4137-b64b-e972395559a7","estado":"LISTO","estadoCambio":true,"eventoId":"LISTO:00dbe74d-5af0-4137-b64b-e972395559a7"}
+
+## 7) Estado final consultado por ambas replicas
+HTTP 200  replica 172.19.0.7:8080  "estadoPreparacion":"LISTO"
+HTTP 200  replica 172.19.0.8:8080  "estadoPreparacion":"LISTO"
+HTTP 200  replica 172.19.0.8:8080  "estadoPreparacion":"LISTO"
+HTTP 200  replica 172.19.0.8:8080  "estadoPreparacion":"LISTO"
+
+## 8) Filas en PostgreSQL
+                  id                  |     idempotency_key     | estado_pago | estado_preparacion | pago_id 
+--------------------------------------+-------------------------+-------------+--------------------+---------
+ 00dbe74d-5af0-4137-b64b-e972395559a7 | evidencia-replicas-pg-1 | PAGADO      | LISTO              | PAG-1
+(1 row)
+

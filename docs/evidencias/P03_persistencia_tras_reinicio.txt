@@ -1,0 +1,43 @@
+Evidencia: los pedidos sobreviven a detener, eliminar y volver a levantar el sistema
+Fecha: 2026-11-29 17:30  |  Codigo: rama persistencia-postgres (a059f58) sobre main
+
+## 1) Antes: pedido creado en la prueba de replicas
+"id":"00dbe74d-5af0-4137-b64b-e972395559a7" "estadoPago":"PAGADO" "numeroFactura":"001-001-000000001" "estadoPreparacion":"LISTO" 
+
+## 2) docker compose down  (se eliminan todos los contenedores y las redes; el volumen se conserva)
+Container campusbite-proxy-1 Removed 
+Container campusbite-pedidos-1 Removed 
+Container campusbite-pedidos-2 Removed 
+Container campusbite-postgres-1 Removed 
+Container campusbite-pagos-1 Removed 
+Container campusbite-administracion-1 Removed 
+Container campusbite-cocina-1 Removed 
+Container campusbite-notificaciones-1 Removed 
+Network campusbite_frontend Removed 
+Network campusbite_backend Removed 
+contenedores de campusbite despues del down: 0
+volumen: campusbite_datos-pedidos
+
+## 3) docker compose up -d
+objetos creados de nuevo: 10 (8 contenedores y 2 redes)
+campusbite-administracion-1  Up 49 seconds (healthy)
+campusbite-cocina-1  Up 42 seconds (healthy)
+campusbite-notificaciones-1  Up 48 seconds (healthy)
+campusbite-pagos-1  Up 48 seconds (healthy)
+campusbite-pedidos-1  Up 37 seconds (healthy)
+campusbite-pedidos-2  Up 36 seconds (healthy)
+campusbite-postgres-1  Up 48 seconds (healthy)
+campusbite-proxy-1  Up 26 seconds
+
+## 4) Despues: el mismo pedido sigue disponible en ambas replicas
+HTTP 200  replica 172.20.0.8:8080  "estadoPreparacion":"LISTO"  "numeroFactura":"001-001-000000001"
+HTTP 200  replica 172.20.0.7:8080  "estadoPreparacion":"LISTO"  "numeroFactura":"001-001-000000001"
+HTTP 200  replica 172.20.0.8:8080  "estadoPreparacion":"LISTO"  "numeroFactura":"001-001-000000001"
+HTTP 200  replica 172.20.0.8:8080  "estadoPreparacion":"LISTO"  "numeroFactura":"001-001-000000001"
+
+## 5) Fila en PostgreSQL despues del reinicio
+                  id                  | estado_pago | estado_preparacion |  numero_factura   
+--------------------------------------+-------------+--------------------+-------------------
+ 00dbe74d-5af0-4137-b64b-e972395559a7 | PAGADO      | LISTO              | 001-001-000000001
+(1 row)
+
