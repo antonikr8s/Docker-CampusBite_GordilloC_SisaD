@@ -43,16 +43,27 @@ No hace falta instalar Java ni Maven: la imagen se compila dentro de Docker.
 
 ## Levantar el sistema
 
-Desde la carpeta del repositorio clonado:
+Desde la carpeta del repositorio clonado, ejecuta un solo comando.
+
+En Windows (PowerShell o CMD):
 
 ```powershell
-copy .env.example .env
-docker compose up -d --build
+.\iniciar.cmd
 ```
 
-En Linux o macOS, el primer comando es `cp .env.example .env`. El archivo `.env` guarda la contraseña de la base de datos y no se sube al repositorio.
+En Linux o macOS:
+
+```sh
+sh iniciar.sh
+```
+
+El script crea `.env` desde `.env.example` si todavía no existe y luego ejecuta `docker compose up -d --build`. Conserva un `.env` ya existente. La contraseña de ejemplo es solo para desarrollo local; cámbiala en `.env` para otros entornos.
 
 La página queda en **http://localhost:8090**. El proxy es el único punto de entrada: Pedidos, Pagos, Administración, Cocina, Notificaciones y PostgreSQL no publican puertos.
+
+## Limitación conocida de Pagos
+
+Los pedidos se guardan en PostgreSQL, pero Pagos conserva sus comprobantes y la secuencia de facturas en memoria. Al reiniciar Pagos, esa información se pierde y pueden repetirse números de factura o no reconocerse un pago anterior. La evidencia de esta limitación está en [la prueba de caída](docs/evidencias/P03_caida_contenedor_durante_pedidos.txt). Para resolverla completamente habría que persistir los comprobantes y la secuencia de forma coordinada; el sistema es una práctica académica y esta limitación sigue pendiente.
 
 ## Arquitectura
 
@@ -92,10 +103,68 @@ El detalle de contenedores, redes, volúmenes y puertos está en el [diagrama de
 | Detener el sistema y conservar los pedidos | `docker compose down` |
 | Detener el sistema y borrar la base de datos | `docker compose down -v` |
 
+## Capturas de las pruebas
+
+Los registros completos de cada prueba están en [docs/evidencias](docs/evidencias).
+
+### Contenedores sanos y un solo puerto publicado
+
+`docker compose ps`: todos los servicios están `healthy` y solo el proxy publica un puerto (8090).
+
+![Contenedores sanos](assets/P03-01-contenedores-healthy.png)
+
+### Los tres mecanismos a través del proxy
+
+La página en `localhost:8090` crea el pedido (REST), Cocina lo marca como listo (RMI) y el aviso llega en vivo (WebSocket).
+
+![Página por el proxy](assets/P03-02-pagina-por-proxy.png)
+
+### Las dos réplicas comparten los pedidos
+
+Seis consultas del mismo pedido responden `200`, repartidas entre las dos réplicas de Pedidos.
+
+![Réplicas compartidas](assets/P03-03-replicas-compartidas.png)
+
+### Los pedidos sobreviven a detener y volver a levantar el sistema
+
+`docker compose down` elimina los contenedores y `docker compose up -d` los vuelve a crear.
+
+![Down y up](assets/P03-04-persistencia-A.png)
+
+Después del reinicio, PostgreSQL conserva los pedidos.
+
+![Pedidos después del reinicio](assets/P03-04-persistencia-B.png)
+
+### Los servicios internos no responden desde fuera
+
+Pedidos (8080) no acepta conexiones desde la PC; el proxy (8090) sí responde.
+
+![Aislamiento](assets/P03-05-aislamiento.png)
+
+### Una réplica de Pedidos se detiene y el sistema sigue atendiendo
+
+Se detiene `pedidos-1`: solo queda `pedidos-2` en funcionamiento.
+
+![Réplica detenida](assets/P03-06a-replica-detenida.png)
+
+Con esa réplica detenida, se crea un pedido nuevo y queda `PAGADO`.
+
+![Pedido con una réplica caída](assets/P03-06b-pedido-con-replica-caida.png)
+
+### Un contenedor caído se recupera sin intervención
+
+Se detiene el proceso de Pagos; Docker lo reinicia (`reinicios=1`) y vuelve a quedar `healthy`.
+
+![Recuperación automática](assets/P03-07-recuperacion-automatica.png)
+
+### Vista en Docker Desktop
+
+![Docker Desktop](assets/P03-08-docker-desktop.png)
+
 ## Documentación
 
 - [Diagrama de despliegue](docs/DESPLIEGUE.md)
-- [ADR-005: Persistencia de pedidos en PostgreSQL](docs/ADR-005_PERSISTENCIA_POSTGRES.md)
+- [ADR-005: Persistencia de pedidos en PostgreSQL](docs/ADR-005_PEDIDOS_SQL.md)
 - [ADR-006: Servicios expuestos y redes](docs/ADR-006_REDES_Y_EXPOSICION.md)
 - [ADR-007: Qué servicios se pueden escalar](docs/ADR-007_ESCALABILIDAD.md)
 - [ADR-008: Un solo Dockerfile para los cinco servicios Java](docs/ADR-008_IMAGEN_UNICA.md)
