@@ -19,6 +19,7 @@ En Docker, el enunciado pide que exista un solo punto de entrada y que la base d
 - **Los servicios se encuentran por nombre** (`pagos`, `cocina`, `postgres`…). Las direcciones y puertos se leen de variables de entorno (`PAGOS_HOST`, `PEDIDOS_HOST`, `DB_HOST`…); sin variables, el código usa `localhost`, como en la Práctica 02.
 - **RMI no se publica.** Como todos los servicios están en la misma red, el puerto dinámico (`exportObject(..., 0)`) no es un problema. Cada contenedor anuncia su propia IP en los stubs con `-Djava.rmi.server.hostname=$(hostname -i)`, para que la respuesta llegue a la réplica que exportó el objeto.
 - **La página usa rutas relativas** (`/pedidos`, `/cocina/pedidos`, `ws://<host>/ws`), así que funciona con cualquier valor de `PROXY_PORT`.
+- **Las credenciales van en `.env`, que no se sube al repositorio.** En Windows, `iniciar.cmd` (y en Linux o macOS, `iniciar.sh`) crea `.env` desde `.env.example` si falta y ejecuta `docker compose up -d --build`. Si falta `.env`, Compose se detiene con el mensaje "Copie .env.example a .env antes de levantar el sistema" en lugar de arrancar con una contraseña vacía.
 
 ## Otras opciones
 
@@ -26,6 +27,7 @@ En Docker, el enunciado pide que exista un solo punto de entrada y que la base d
 |---|---|
 | Publicar el puerto de cada servicio, como en la Práctica 02 | Deja Pagos, Administración y la base de datos accesibles desde la PC, y el navegador tendría que elegir una réplica de Pedidos. |
 | Una sola red para todo | El proxy y los servicios internos quedarían en la misma red que recibe tráfico externo. Con dos redes, solo el proxy está en contacto con el exterior. |
+| Escribir una contraseña por defecto en `docker-compose.yml` para arrancar con un solo comando | El enunciado pide no subir credenciales al repositorio. El script prepara `.env` localmente; la contraseña de ejemplo es solo para desarrollo y debe cambiarse para otros entornos. |
 | Fijar `java.rmi.server.hostname` con el nombre del servicio | Con dos réplicas, `pedidos` puede resolver a la otra réplica, que no tiene el objeto exportado, y la llamada RMI falla. |
 
 ## Consecuencias

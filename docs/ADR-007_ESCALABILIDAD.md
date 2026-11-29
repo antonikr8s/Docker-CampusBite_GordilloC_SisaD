@@ -10,7 +10,7 @@ El enunciado pide que la API REST se ejecute con al menos dos réplicas. En la P
 
 ## Decisión
 
-Solo **Pedidos** se escala (`PEDIDOS_REPLICAS=2`), y únicamente después de guardar sus pedidos en PostgreSQL ([ADR-005](ADR-005_PERSISTENCIA_POSTGRES.md)). Los demás servicios se ejecutan con una sola instancia.
+Solo **Pedidos** se escala (`PEDIDOS_REPLICAS=2`), y únicamente después de guardar sus pedidos en PostgreSQL ([ADR-005](ADR-005_PEDIDOS_SQL.md)). Los demás servicios se ejecutan con una sola instancia.
 
 | Servicio | Mecanismo | Estado | ¿Se puede escalar tal como está? |
 |---|---|---|---|
@@ -32,7 +32,7 @@ Solo **Pedidos** se escala (`PEDIDOS_REPLICAS=2`), y únicamente después de gua
 
 **A favor:** las dos réplicas de Pedidos comparten pedidos y claves de idempotencia, así que cualquier réplica puede atender una consulta, un reintento o el aviso `LISTO` de Cocina.
 
-**Límite:** Pagos, Administración, Cocina y Notificaciones siguen siendo una sola instancia con estado en memoria. Si uno se reinicia, pierde su estado, aunque Docker lo levanta de nuevo (`restart: unless-stopped`).
+**Límite:** Pagos, Administración, Cocina y Notificaciones siguen siendo una sola instancia con estado en memoria. Si uno se reinicia, pierde su estado, aunque Docker lo levanta de nuevo (`restart: unless-stopped`). Lo comprobamos con Pagos: después de `docker compose down` y `up`, su contador de facturas volvió a empezar y emitió otra vez `001-001-000000001`, que ya tenía un pedido guardado en PostgreSQL.
 
 **Hallazgo:** Cocina siempre llegó a la misma réplica de Pedidos. Java guarda en caché la IP que obtiene del DNS al resolver `pedidos`, por lo que no reparte las llamadas RMI entre réplicas.
 
@@ -48,3 +48,11 @@ Solo **Pedidos** se escala (`PEDIDOS_REPLICAS=2`), y únicamente después de gua
 - El mismo pedido respondió `200` en la réplica que lo creó y `404` en la otra (4 de 6 consultas).
 - Un reintento con la misma `Idempotency-Key` cayó en la otra réplica, creó un segundo pedido y Pagos cobró dos veces (`PAG-1` y `PAG-2`).
 - Cocina no pudo marcar `LISTO` el pedido de la réplica `172.20.0.6` (3 de 3 intentos), pero sí el de `172.20.0.7`.
+
+[Réplicas de Pedidos con PostgreSQL](evidencias/P03_replicas_pedidos_con_postgres.txt), la misma prueba después de integrar la persistencia:
+
+- Las 6 consultas respondieron `200`, en las dos réplicas.
+- Seis reintentos con la misma `Idempotency-Key` devolvieron el mismo pedido, y Pagos registró un solo cobro. La misma clave con otro contenido respondió `409`.
+- Cocina marcó el pedido como `LISTO`, y ambas réplicas muestran ese estado.
+
+[Caída de una réplica mientras se crean pedidos](evidencias/P03_caida_contenedor_durante_pedidos.txt): con `pedidos-1` detenido, los 20 pedidos respondieron `201` porque los atendió `pedidos-2`, y PostgreSQL guardó 20 pedidos sin duplicados. Ahí también está el número de factura repetido por Pagos.
