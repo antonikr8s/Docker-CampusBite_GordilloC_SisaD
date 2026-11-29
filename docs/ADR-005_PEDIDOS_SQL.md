@@ -1,6 +1,8 @@
-# Estado
+# ADR-005: Persistencia de pedidos en PostgreSQL
 
-**Implementado con las pruebas automatizadas.**
+**Estado:** Implementado con las pruebas automatizadas.
+
+**Fecha:** 2026-11-29
 
 ## Contexto
 
@@ -94,3 +96,9 @@ Hasta ahora verificamos:
 - Que los tests pasaron utilizando H2, donde se cambió la construcción de los constructores adaptados a ServicioPedidos.
 - Que el despliegue arrancó con las dos réplicas de Pedidos.
 - Que PostgreSQL almacenó los dos pedidos de prueba y, al bajar los contenedores de Docker, volvieron a aparecer. Es decir, hubo persistencia después de apagar el servidor. Esto se comprobó con una consulta SQL.
+
+Registros de las pruebas en el sistema completo:
+
+- [Persistencia tras reinicio](evidencias/P03_persistencia_tras_reinicio.txt): después de `docker compose down` y `up`, el pedido sigue disponible en las dos réplicas.
+- [Réplicas con PostgreSQL](evidencias/P03_replicas_pedidos_con_postgres.txt): las dos réplicas responden `200`, la misma `Idempotency-Key` devuelve el mismo pedido con un solo cobro y Cocina marca `LISTO` sin importar la réplica.
+- [Caída de una réplica](evidencias/P03_caida_contenedor_durante_pedidos.txt): con una réplica detenida se crearon 20 pedidos sin errores ni duplicados.
